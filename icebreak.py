@@ -653,9 +653,9 @@ def edge_bubbles(rand):
     return snow_rows, rects
 
 
-# ---------- breaking, input, panel and the frame loop (lines 534-770) ----------
+# ---------- breaking, input, panel and the frame loop (lines 534-795) ----------
 MAX_PIECES, TAP_R, PIECE_R = 420, 4.6, 6.3     # line 538
-CRACK_SPEED = 6                                # line 746: metres per second the cracks run out
+CRACK_SPEED = 6                                # line 771: metres per second the cracks run out
 
 
 class Growth:
@@ -669,7 +669,7 @@ class Growth:
 
 
 def push(b, p, dv):
-    """Lines 623-629: a downward push of size dv at world point p: the piece sinks a little and tips."""
+    """Lines 648-654: a downward push of size dv at world point p: the piece sinks a little and tips."""
     J = V3(0, -dv * b.mass, 0)
     b.vel.add_scaled_vector(J, 1 / b.mass)
     r = p.clone().sub(b.pos)
@@ -678,7 +678,7 @@ def push(b, p, dv):
 
 class Page:
     """The page's state after its script has run: settings, pieces, holes, walls, growing, the water uniforms, `last`.
-    `rand` is the page's Math.random. Canvas drawing is kept as records (strokes, mask fills) for the renderer."""
+    `rand` is the page's Math.random. Canvas drawing is kept as records (strokes, mask fills) for the renderer, and so are the crack canvas's uploads."""
 
     def __init__(self, rand, now=0.0, still=False):
         self.rand = rand
@@ -686,15 +686,17 @@ class Page:
         self.settings = {"force": 1}                         # line 535
         self.pieces, self.holes, self.walls = [], [], []     # line 536
         self.growing = []                                    # line 537
-        self.water_speed = 0.2                               # line 725
+        self.water_speed = 0.2                               # line 750
         self.distortion = 0.5                                # water's distortionScale (line 410)
         self.water_time = 0.0                                # water.material.uniforms.time
-        self.last = now                                      # line 747: performance.now() at load
+        self.last = now                                      # line 772: performance.now() at load
         self.still = still                                   # reduceMotion.matches
         self.strokes = []                                    # crackX strokes: [ax, ay, bx, by, lineWidth, alpha]
         self.mask_fills = []                                 # maskX polygons cut, in mask pixels
+        self.dirty = [CRACK_PX, CRACK_PX, 0, 0]              # line 551: x0, y0, x1, y1 drawn on since the last upload
+        self.uploads = []                                    # what upload_cracks sent: [x0, y0, w, h, texture x, texture y]
         self.hint_gone = False
-        self.crack_version = 0                               # crackTex.needsUpdate
+        self.crack_version = 0                               # crackTex uploads: needsUpdate or upload_cracks
         self.hole_version = 0                                # maskTex.needsUpdate
 
     def crack_at(self, x, z):                                # lines 540-549
@@ -709,13 +711,28 @@ class Page:
         self.growing.append(Growth(segs, c["cells"], c["outline"], c["lines"], x, z, hole_r))
         self.hint_gone = True
 
-    def draw_seg(self, s):                                   # lines 550-557
+    def draw_seg(self, s):                                   # lines 552-564
         ax, ay = to_crack_px(*s[0])
         bx, by = to_crack_px(*s[1])
+        pad = 7                                              # half the 11 px stroke with its round cap, plus antialiasing
+        dirty = self.dirty
+        dirty[0] = max(0, min(dirty[0], math.floor(min(ax, bx)) - pad))
+        dirty[1] = max(0, min(dirty[1], math.floor(min(ay, by)) - pad))
+        dirty[2] = min(CRACK_PX, max(dirty[2], math.ceil(max(ax, bx)) + pad))
+        dirty[3] = min(CRACK_PX, max(dirty[3], math.ceil(max(ay, by)) + pad))
         self.strokes.append([ax, ay, bx, by, 11, 0.22])      # water soaking out into the snow
         self.strokes.append([ax, ay, bx, by, 2.6, 0.95])
 
-    def add_wall(self, outline, before):                     # lines 558-581
+    def upload_cracks(self):                                 # lines 572-582: only the dirty rectangle goes to the GPU
+        x0, y0, x1, y1 = self.dirty
+        w, h = x1 - x0, y1 - y0
+        self.dirty = [CRACK_PX, CRACK_PX, 0, 0]
+        if w <= 0 or h <= 0:
+            return
+        self.uploads.append([x0, y0, w, h, x0, CRACK_PX - y0 - h])   # crackTex is flipped: row 0 is the canvas's bottom
+        self.crack_version += 1
+
+    def add_wall(self, outline, before):                     # lines 583-606
         pos, uv, idx, edges = [], [], [], []
         bottom = WATER_Y - 0.02
         n = len(outline)
@@ -734,7 +751,7 @@ class Page:
             return
         self.walls.append({"pos": pos, "uv": uv, "index": idx, "edges": edges})
 
-    def break_out(self, g):                                  # lines 582-622
+    def break_out(self, g):                                  # lines 607-647
         before = self.holes[:]
         opened = 0
         force = self.settings["force"]
@@ -763,15 +780,15 @@ class Page:
             self.add_wall(g.outline, before)
         self.hole_version += 1
 
-    def reset_lake(self):                                    # lines 630-636
+    def reset_lake(self):                                    # lines 655-661
         self.pieces, self.holes, self.walls = [], [], []
         self.growing.clear()
-        self.strokes, self.mask_fills = [], []               # clearIce()
+        self.strokes, self.mask_fills, self.uploads = [], [], []     # clearIce()
         self.crack_version += 1
         self.hole_version += 1
 
     def tap(self, hit, hit_pt):
-        """Lines 683-700. `hit` is the raycast's first piece hit as (piece, point) or None; `hit_pt` is where the ray
+        """Lines 708-725. `hit` is the raycast's first piece hit as (piece, point) or None; `hit_pt` is where the ray
         meets the ice plane y = 0, or None when it does not (raycaster.ray.intersectPlane)."""
         if hit is not None:
             push(hit[0], hit[1], 0.5)
@@ -789,7 +806,7 @@ class Page:
             return
         self.crack_at(hit_pt.x, hit_pt.z)
 
-    def key_enter(self):                                     # lines 701-708
+    def key_enter(self):                                     # lines 726-733
         for _tries in range(20):
             x = (self.rand() - 0.5) * 5
             z = (self.rand() - 0.5) * 5
@@ -797,15 +814,15 @@ class Page:
                 self.crack_at(x, z)
                 break
 
-    def set_force(self, value):                              # lines 720-723: Number(forceIn.value)
+    def set_force(self, value):                              # lines 745-748: Number(forceIn.value)
         self.settings["force"] = float(value)
 
-    def set_water(self, name):                               # lines 726-733
+    def set_water(self, name):                               # lines 751-758
         breeze = name == "breeze"
         self.distortion = 1.8 if breeze else 0.5
         self.water_speed = 0.7 if breeze else 0.2
 
-    def frame(self, now):                                    # lines 748-769 (controls.update and render outside)
+    def frame(self, now):                                    # lines 773-794 (controls.update and render outside)
         dt = min((now - self.last) / 1000, 1 / 20)
         self.last = now
         still = self.still
@@ -825,7 +842,7 @@ class Page:
             if g.drawn >= len(g.segs):
                 growing.pop(i)
         if paint:
-            self.crack_version += 1
+            self.upload_cracks()
         sub = 4
         for _k in range(sub):
             for b in self.pieces:
@@ -1251,11 +1268,11 @@ def edge_profile(snow_rows, bubbles):
     return [[SRGB_LIN[min(255, int(sum(px[i] for px in img[y]) / 64 + 0.5))] for i in range(3)] for y in range(256)]
 
 
-# ---------- the camera: OrbitControls (three.js r170 addon) as the page sets it up (lines 639-647) ----------
+# ---------- the camera: OrbitControls (three.js r170 addon) as the page sets it up (lines 664-672) ----------
 FOV, NEAR = 45, 0.05                                   # line 350: PerspectiveCamera(45, aspect, 0.05, 2000)
-CAM_START = (-2.2, 2.3, 5.6)                           # line 647
-MIN_DIST, MAX_DIST, MIN_POLAR, MAX_POLAR = 2.5, 10, 0.4, 1.38    # lines 642-645
-DAMPING = 0.05                                         # enableDamping (line 640), OrbitControls' dampingFactor
+CAM_START = (-2.2, 2.3, 5.6)                           # line 672
+MIN_DIST, MAX_DIST, MIN_POLAR, MAX_POLAR = 2.5, 10, 0.4, 1.38    # lines 667-670
+DAMPING = 0.05                                         # enableDamping (line 665), OrbitControls' dampingFactor
 ZOOM_STEP = 0.95                                       # one wheel notch: 0.95 ^ zoomSpeed
 EPS_STOP = 1e-5                                        # rad: damping that small is snapped to rest (no rebuilds)
 
@@ -1623,7 +1640,7 @@ class Renderer:
                 self.water_px.append((i, w[0], w[1], w[2]))
                 Z[i] = w[2]
             else:
-                # The wall: the edge canvas's top rows (snow), facing the camera, glossy (lines 522-524, 559-581).
+                # The wall: the edge canvas's top rows (snow), facing the camera, glossy (lines 522-524, 584-606).
                 dx, dy, dz = lay.DX[i], lay.DY[i], lay.DZ[i]
                 hn = math.sqrt(dx * dx + dz * dz) or 1.0
                 nx, nz = -dx / hn, -dz / hn
@@ -2098,10 +2115,10 @@ def dump_session():
                 "growing": [[g.drawn, 1 if g.broken else 0, g.t] for g in pg.growing],
                 "holes": len(pg.holes), "walls": len(pg.walls),
                 "newWalls": [[w["pos"], w["uv"]] for w in pg.walls[walls_before:]],
-                "strokes": [s[:5] for s in pg.strokes], "masks": pg.mask_fills,
+                "strokes": [s[:5] for s in pg.strokes], "masks": pg.mask_fills, "uploads": pg.uploads,
                 "pieces": [piece_state(b) for b in pg.pieces],
                 "water": [pg.water_time, pg.water_speed, pg.distortion, pg.settings["force"]]}))
-            pg.strokes, pg.mask_fills = [], []
+            pg.strokes, pg.mask_fills, pg.uploads = [], [], []
     return out
 
 
@@ -2550,7 +2567,7 @@ def main():
                     elif pressed and b & 3 == 0:
                         down = (col, row, now, False)
                     elif not pressed and down:
-                        # pointerup: a tap only if it did not move and took under 450 ms (line 677)
+                        # pointerup: a tap only if it did not move and took under 450 ms (line 702)
                         if not down[3] and now - down[2] <= 0.45 and 0 <= row < view.rows:
                             hit, plane = pick(page, view, orbit.pos, col, row)
                             page.tap(hit, plane)

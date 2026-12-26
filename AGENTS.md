@@ -10,7 +10,7 @@ PythonIceBreakTerminal is a single Python 3 script, `icebreak.py`. It draws a sn
 - The scene logic (the `PAGE` section, down to `END PAGE`) is a line-for-line port of the page's pure code in `ThreeJSIceBreak/index.html`, plus the three.js r170 vector and quaternion methods that code calls. The ported code is:
   - `stepPiece`, `slabFrom`, `polyArea`, `iceCrack`, `inPoly`, `polyBox`, `segsCross`, `polysOverlap` and `cellOverOpenWater`;
   - the edge texture's random bubbles;
-  - `crackAt`, `drawSeg`, `addWall`, `breakOut`, `push`, `resetLake`, the tap handler, the Enter key and the panel;
+  - `crackAt`, `drawSeg`, `uploadCracks`, `addWall`, `breakOut`, `push`, `resetLake`, the tap handler, the Enter key and the panel;
   - `frame()`.
 - The port keeps the page's constants, function order, names (in snake_case), order of rng calls and floating-point operation order, so the same seed gives the same numbers in both. Keep the two in step, and never change the page to make the port pass.
 - Do not use `sum()` on floats inside the port: since Python 3.12 it uses compensated summation and stops matching the page's plain `+=` loops.

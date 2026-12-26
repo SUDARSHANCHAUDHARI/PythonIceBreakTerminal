@@ -15,8 +15,8 @@ PythonIceBreakTerminal is the terminal version of the ThreeJS IceBreak. Lake ice
 - **Physics:** `stepPiece` and `slabFrom` (lines 166-208).
 - **Cracks:** `polyArea`, `iceCrack`, `inPoly`, `polyBox`, `segsCross`, `polysOverlap` and `cellOverOpenWater` (lines 210-342).
 - **The edge texture:** its random bubbles (lines 500-514), which are the page's first 1500 `Math.random` calls.
-- **Breaking and input:** `crackAt`, `drawSeg`, `addWall`, `breakOut`, `push`, `resetLake`, the tap handler, the Enter key and the panel (lines 534-733).
-- **The frame loop:** `frame()` (lines 748-769).
+- **Breaking and input:** `crackAt`, `drawSeg`, `uploadCracks`, `addWall`, `breakOut`, `push`, `resetLake`, the tap handler, the Enter key and the panel (lines 534-758).
+- **The frame loop:** `frame()` (lines 773-794).
 - **three.js r170 maths:** the methods they call, with the same operation order. These are `Vector3.applyQuaternion`, `crossVectors`, `lerp`, `divideScalar`, `Quaternion.setFromAxisAngle`, `multiplyQuaternions`/`premultiply` and `normalize`.
 
 The seeded rand is the minimal standard generator used by the page's checks (s = s x 16807 mod 2^31 - 1).
@@ -35,23 +35,23 @@ Each terminal cell is an upper half block `▀` with its own top and bottom colo
 - Lake ice 12 cm thick under 1.5 cm of snow. Densities: ice 917, snow 300, water 1000 kg/m^3. Gravity 9.8 m/s^2 (lines 159-161).
 - The unbroken sheet floats with its top at y = 0, so the water sits 2.05 cm below it (line 162).
 - Water drag: 1.6 per second on velocity and 2.4 on spin (line 163).
-- The page's frame step: dt capped at 1/20 s, four physics substeps (lines 748-769).
+- The page's frame step: dt capped at 1/20 s, four physics substeps (lines 773-794).
 - Cracks: hole radius (0.55 + 0.35 x random) x Hole size (line 542).
-- The cracks run out at 6 m/s (line 746). The middle breaks free once they reach 1.3 x the hole radius (line 758).
-- Pieces: only cells within 6.3 m of the middle break out, at most 420 pieces. A cell under 0.004 m^2 opens water but floats no piece (lines 538, 582-622).
+- The cracks run out at 6 m/s (line 771). The middle breaks free once they reach 1.3 x the hole radius (line 783).
+- Pieces: only cells within 6.3 m of the middle break out, at most 420 pieces. A cell under 0.004 m^2 opens water but floats no piece (lines 538, 607-647).
 - Taps count within 4.6 m of the middle (line 538):
   - a tap on a piece pushes it down by 0.5 m/s;
   - a tap on open water rocks the pieces within 1.2 m;
   - a tap on unbroken snow cracks it there.
-- Enter: a crack at a random point within 2.5 m of the middle, never in a hole (lines 701-708).
+- Enter: a crack at a random point within 2.5 m of the middle, never in a hole (lines 726-733).
 - Hole size slider: 0.5..1.6 in steps of 0.05, default 1 (line 110).
 - Water:
   - Calm: time speed 0.2, distortion 0.5.
-  - Breeze: time speed 0.7, distortion 1.8 (lines 726-733).
+  - Breeze: time speed 0.7, distortion 1.8 (lines 751-758).
   - The open water is a disc of radius 6.6 m (line 405).
 - Camera:
-  - 45 degree vertical field of view, starting at (-2.2, 2.3, 5.6) and looking at the middle (lines 350, 647).
-  - OrbitControls limits: distance 2.5..10 m, polar angle 0.4..1.38 rad, damping 0.05 (lines 639-646).
+  - 45 degree vertical field of view, starting at (-2.2, 2.3, 5.6) and looking at the middle (lines 350, 672).
+  - OrbitControls limits: distance 2.5..10 m, polar angle 0.4..1.38 rad, damping 0.05 (lines 664-671).
 - Light:
   - The 1k HDR `winter_lake_01_1k.hdr` (Poly Haven "Winter Lake 01", CC0) as the environment.
   - A sun from the HDR's brightest 0.05%, colour 0xffe0c2, intensity 1.3 (lines 351, 387).

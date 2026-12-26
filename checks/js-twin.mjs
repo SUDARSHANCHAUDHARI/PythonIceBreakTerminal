@@ -8,7 +8,7 @@
 //      by the seeded rand both sides share. Then the page's own frame(now), tap(), Enter key handler, Hole size
 //      slider, Water buttons and Freeze button are driven through scripted sessions (icebreak.py's SESSIONS), and
 //      every frame is compared: each crack's segments, the reveal, the crack strokes and mask cuts drawn into the
-//      canvases, the hole walls' Float32 geometry, every piece's position, quaternion, velocity and spin, and the
+//      canvases, the part of the crack canvas sent to the GPU, the hole walls' Float32 geometry, every piece's position, quaternion, velocity and spin, and the
 //      water uniforms. The 300 frozen-in bubbles of the edge canvas (the page's first 1500 Math.random calls) too.
 // Usage: node checks/js-twin.mjs [--control] [--native-math]
 // Exit 0 match, 1 differ, 2 setup error. --control moves the page side's crack taps 1e-6 m, so it must exit 1.
@@ -136,7 +136,7 @@ const section = (from, to) => {
   return src.slice(a, b);
 };
 for (const name of ['stepPiece', 'slabFrom', 'polyArea', 'iceCrack', 'inPoly', 'polyBox', 'segsCross', 'polysOverlap',
-  'cellOverOpenWater', 'crackAt', 'drawSeg', 'addWall', 'breakOut', 'push', 'resetLake', 'tap', 'frame']) {
+  'cellOverOpenWater', 'crackAt', 'drawSeg', 'uploadCracks', 'addWall', 'breakOut', 'push', 'resetLake', 'tap', 'frame']) {
   if (!new RegExp(`function ${name}\\(`).test(src)) fail(`function ${name} not found in ${page}`);
 }
 let THREE;
@@ -170,7 +170,7 @@ function dumpCrack() {
 // ---------- 2. the whole page script, with WebGL, the DOM and the network stubbed ----------
 // Canvas 2D contexts that record what the page draws: strokes (crack canvas), filled paths (mask), rectangles (edge).
 function recorder() {
-  const ctx = { path: [], strokes: [], fills: [], rects: [], fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt' };
+  const ctx = { path: [], strokes: [], fills: [], rects: [], images: [], fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt' };
   ctx.beginPath = () => { ctx.path = []; };
   ctx.moveTo = (x, y) => { ctx.path.push([x, y]); };
   ctx.lineTo = (x, y) => { ctx.path.push([x, y]); };
@@ -178,6 +178,7 @@ function recorder() {
   ctx.stroke = () => { ctx.strokes.push([ctx.path[0][0], ctx.path[0][1], ctx.path[1][0], ctx.path[1][1], ctx.lineWidth]); };
   ctx.fill = () => { ctx.fills.push(ctx.path.map((p) => p.slice())); };
   ctx.fillRect = (x, y, w, h) => { ctx.rects.push([ctx.fillStyle, x, y, w, h]); };
+  ctx.drawImage = (...a) => { ctx.images.push(a); };
   ctx.createRadialGradient = ctx.createLinearGradient = () => ({ addColorStop() {} });
   return ctx;
 }
@@ -209,7 +210,16 @@ function makePage(rand, still) {
   };
   const canvas = element('c');
   const window = { innerWidth: 800, innerHeight: 600, addEventListener() {} };
-  const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, setSize() {}, render() {} };
+  // Each upload of a part of the crack canvas: the part copied to the patch canvas, and where it lands in the texture.
+  const uploads = [];
+  const renderer = { capabilities: { getMaxAnisotropy: () => 1 }, setSize() {}, render() {},
+    state: { activeTexture() {} }, getContext: () => ({ TEXTURE0: 0 }),
+    copyTextureToTexture(from, to, region, at) {
+      const patch = from.image, [source, x, y, w, h, ...into] = patch.ctx.images.pop();
+      if (source !== canvases[0] || to.image !== canvases[0]) fail('the page uploads something other than the crack canvas');
+      if (region !== null || String(into) !== String([0, 0, patch.width, patch.height])) fail('the patch canvas does not hold exactly the uploaded part');
+      uploads.push([x, y, w, h, at.x, at.y]);
+    } };
   const reduceMotion = { matches: still };
   class OrbitControls { constructor() { this.target = new THREE.Vector3(); } update() {} }
   class GroundedSkybox extends THREE.Mesh { constructor() { super(); this.material = { toneMapped: true }; } }
@@ -231,7 +241,7 @@ return { frame, tap, slabFrom, T, raycaster, hitPt, settings, water, growing,
   api.raycaster.intersectObjects = () => (nextHit ? [nextHit] : []);
   api.raycaster.ray.intersectPlane = (plane, target) => (nextPlane ? target.copy(nextPlane) : null);
   api.tapAt = (hit, planePoint) => { nextHit = hit; nextPlane = planePoint; api.tap(); nextHit = nextPlane = null; };
-  return { ...api, els, canvas, waterButtons, canvases };
+  return { ...api, els, canvas, waterButtons, canvases, uploads };
 }
 
 const state = (b) => [b.pos.x, b.pos.y, b.pos.z, b.quat.x, b.quat.y, b.quat.z, b.quat.w,
@@ -270,7 +280,7 @@ function dumpSession(runs) {
       const fresh = pg.growing.filter((g) => !seen.has(g));
       fresh.forEach((g) => seen.add(g));
       const wallsBefore = pg.walls().length;
-      crackCtx.strokes = []; maskCtx.fills = [];
+      crackCtx.strokes = []; maskCtx.fills = []; pg.uploads.length = 0;
       pg.frame(f * run.step);
       const u = pg.water.material.uniforms;
       out.push({
@@ -280,7 +290,7 @@ function dumpSession(runs) {
         holes: pg.holes().length, walls: pg.walls().length,
         // Float32BufferAttribute: the geometry holds float32, compared with Python's doubles rounded the same way.
         newWalls: pg.walls().slice(wallsBefore).map((m) => [Array.from(m.geometry.attributes.position.array), Array.from(m.geometry.attributes.uv.array)]),
-        strokes: crackCtx.strokes, masks: maskCtx.fills,
+        strokes: crackCtx.strokes, masks: maskCtx.fills, uploads: pg.uploads.slice(),
         pieces: pg.pieces().map(state),
         water: [u.time.value, pg.waterSpeed(), u.distortionScale.value, pg.settings.force],
       });

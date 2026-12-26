@@ -127,7 +127,7 @@ function cos(x) {
 // ---------- end pinned math ----------
 
 const fail = (msg) => { console.error(msg); process.exit(2); };
-if (!existsSync(page)) fail(`Twin page not found: ${page}\nCheck out ThreeJSIceBreak next to PythonProjects (sudarshan_repos/ThreeJS/).`);
+if (!existsSync(page)) fail(`Twin page not found: ${page}\nCheck out ThreeJSIceBreak at ../../ThreeJS/ThreeJSIceBreak, relative to this repository.`);
 if (!existsSync(vendor)) fail(`three.js r170 not found at ${vendor}\nThe page repo's checks keep it in checks/vendor/.`);
 const src = readFileSync(page, 'utf8');
 const section = (from, to) => {
